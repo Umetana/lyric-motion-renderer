@@ -107,6 +107,16 @@
     }
     return validate(project);
   }
+  function setProjectFont(input, patch) {
+    const project = validate(input);
+    for (const scene of project.scenes) for (const { style } of scene.elements) {
+      if (patch.fontFamily !== undefined) style.fontFamily = patch.fontFamily;
+      if (patch.fontWeight !== undefined) style.fontWeight = patch.fontWeight;
+      if (patch.fontSource === null) delete style.fontSource;
+      else if (patch.fontSource !== undefined) style.fontSource = patch.fontSource;
+    }
+    return validate(project);
+  }
   const track = (property, keys) => ({ property, keyframes: keys.map(([time, value, easing = 'ease-out']) => ({ time, value, easing })) });
   function sample() {
     const { lyrics, ...base } = legacy.sample();
@@ -137,7 +147,7 @@
     connect.animations = [track('x', [[0, 1.3], [0.8, 0.73]]), track('opacity', [[0, 0], [0.25, 1], [2.8, 1], [3.4, 0]])]; second.elements.push(connect);
     return validate({ ...base, schema: SCHEMA, schemaVersion: 2, scenes: [first, second] });
   }
-  const api = { SCHEMA, ENTER, ACTIVE, EXIT, RANGES, EASINGS, clone, validate, migrate, element, track, sample, fromCues, retimeAnimations, distributeSceneTiming, bulkEdit, parseLrc: legacy.parseLrc, parseSrt: legacy.parseSrt };
+  const api = { SCHEMA, ENTER, ACTIVE, EXIT, RANGES, EASINGS, clone, validate, migrate, element, track, sample, fromCues, retimeAnimations, distributeSceneTiming, bulkEdit, setProjectFont, parseLrc: legacy.parseLrc, parseSrt: legacy.parseSrt };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.LyricMotionProject = api;
 })(globalThis);

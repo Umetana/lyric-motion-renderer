@@ -98,8 +98,45 @@
     $('placement').setAttribute('aria-label', $('placement').title);
     $('placement-status').textContent = bulkIds.size ? (allowed ? `${bulkIds.size} Elementをまとめて移動（表示されていない文字も対象）` : 'チェックしたElementを文字ボタンで選ぶと、まとめてドラッグできます。') : '選択Elementを個別に移動';
   }
-  selectOptions($('bulk-font'), ['keep', ...LyricMotionFonts.PRESETS.map(p => p.id), 'google', 'custom'], 'keep');
-  for (const option of $('bulk-font').options) option.textContent = LyricMotionFonts.PRESETS.find(p => p.id === option.value)?.name || (option.value === 'keep' ? '変更なし' : option.value === 'google' ? 'Google Fonts指定（試験）' : 'カスタム（PC）');
+  for (const id of ['bulk-font', 'project-font']) {
+    selectOptions($(id), ['keep', ...LyricMotionFonts.PRESETS.map(p => p.id), 'google', 'custom'], 'keep');
+    for (const option of $(id).options) {
+      option.textContent = LyricMotionFonts.PRESETS.find(p => p.id === option.value)?.name || (option.value === 'keep' ? '変更なし' : option.value === 'google' ? 'Google Fonts指定（試験）' : 'カスタム（PC）');
+    }
+  }
+  function fontPatch(choice, family, weight) {
+    const patch = {};
+    if (choice !== 'keep') {
+      patch.fontFamily = ['custom', 'google'].includes(choice) ? family.trim() : LyricMotionFonts.PRESETS.find(p => p.id === choice).family;
+      if (!patch.fontFamily) throw new Error('フォント名を入力してください。');
+      patch.fontSource = choice === 'google' ? 'google' : choice === 'custom' ? 'local' : null;
+    }
+    if (weight !== 'keep') patch.fontWeight = Number(weight);
+    return patch;
+  }
+  async function applyBulkCandidate(candidate, success) {
+    lock(true);
+    message('フォントを準備しています。');
+    try {
+      await R.prepareFonts(candidate);
+      project = candidate; revision++; renderer.cache.clear();
+    } finally { lock(false); fillEditor(); }
+    if (draw()) message(success);
+  }
+  $('project-font-controls').addEventListener('change', () => {
+    $('project-font-custom').hidden = !['custom', 'google'].includes($('project-font').value);
+    updateBulkControls();
+  });
+  $('project-font-apply').addEventListener('click', async () => {
+    if (busy) return;
+    try {
+      const patch = fontPatch($('project-font').value, $('project-font-family').value, $('project-font-weight').value);
+      pause(); readEditor();
+      const candidate = P.setProjectFont(project, patch);
+      const count = candidate.scenes.reduce((sum, scene) => sum + scene.elements.length, 0);
+      await applyBulkCandidate(candidate, `全Sceneの ${count} Elementにフォント設定を適用しました。`);
+    } catch (error) { message(error.message, true); }
+  });
   function updateBulkControls() {
     updatePlacementControls(); updateMotionControls();
     $('inspector-multiple').hidden = !bulkIds.size;
@@ -115,6 +152,9 @@
     }
     $('sequence-targets').textContent = `一覧順: ${targets.map(e => e.text.slice(0, 12)).join(' → ')}`;
     $('bulk-count').textContent = `${bulkIds.size} Element選択`;
+    const projectCount = project.scenes.reduce((sum, scene) => sum + scene.elements.length, 0);
+    $('project-font-targets').textContent = `${project.scenes.length} Scene · ${projectCount} Elementが対象です。追加するElementには既定の設定が使われます。`;
+    $('project-font-apply').disabled = busy || !projectCount || ($('project-font').value === 'keep' && $('project-font-weight').value === 'keep');
     $('bulk-targets').textContent = `${selectedScene()?.name || ''} · ${bulkIds.size} Elementへ適用`;
     $('bulk-apply').disabled = busy || !bulkIds.size; $('bulk-all').disabled = busy || !selectedScene()?.elements.length; $('bulk-clear').disabled = busy || !bulkIds.size;
     for (const row of $('elements').querySelectorAll('.element-row')) { const selected = bulkIds.has(row.dataset.elementId); row.classList.toggle('bulk-selected', selected); row.querySelector('input').checked = selected; }
@@ -132,14 +172,10 @@
         for (const axis of ['x', 'y']) if ($(`bulk-${axis}`).value.trim()) patch[axis] = numeric($(`bulk-${axis}`));
       } else { patch.dx = $('bulk-dx').value.trim() ? numeric($('bulk-dx')) : 0; patch.dy = $('bulk-dy').value.trim() ? numeric($('bulk-dy')) : 0; }
       if ($('bulk-size').value.trim()) patch.fontSize = numeric($('bulk-size'));
-      if ($('bulk-weight').value !== 'keep') patch.fontWeight = numeric($('bulk-weight'));
       for (const [id, key] of [['bulk-fill', 'fill'], ['bulk-stroke', 'stroke']]) if ($(id).value.trim()) patch[key] = $(id).value.trim();
-      const choice = $('bulk-font').value;
-      if (choice !== 'keep') { patch.fontFamily = ['custom', 'google'].includes(choice) ? $('bulk-family').value.trim() : LyricMotionFonts.PRESETS.find(p => p.id === choice).family; patch.fontSource = choice === 'google' ? 'google' : choice === 'custom' ? 'local' : null; }
-      const candidate = P.bulkEdit(project, sceneId, [...bulkIds], patch); lock(true);
-      try { await R.prepareFonts(candidate); project = candidate; revision++; renderer.cache.clear(); }
-      finally { lock(false); fillEditor(); }
-      if (draw()) message(`${bulkIds.size} Elementへ一括編集を適用しました。`);
+      Object.assign(patch, fontPatch($('bulk-font').value, $('bulk-family').value, $('bulk-weight').value));
+      const candidate = P.bulkEdit(project, sceneId, [...bulkIds], patch);
+      await applyBulkCandidate(candidate, `${bulkIds.size} Elementへ一括編集を適用しました。`);
     } catch (error) { message(error.message, true); }
   });
   const colorIds = ['fill', 'stroke', 'glow-color', 'background'];
@@ -231,7 +267,7 @@
     if (event.target.id === 'font-preset') {
       event.stopImmediatePropagation(); const preset = LyricMotionFonts.PRESETS.find(p => p.id === $('font-preset').value);
       $('font-custom').hidden = !!preset;
-      if (preset) { $('font-family').value = preset.family; message('フォントを準備しています。'); change(); } else $('font-family').focus();
+      if (preset) { $('font-family').value = preset.family; message('フォントを準備しています。'); change(true); } else $('font-family').focus();
       return;
     }
     if (event.target.id !== 'background-preset') return;
@@ -317,7 +353,7 @@
     select.replaceChildren(...values.map(value => { const o = document.createElement('option'); o.value = value; o.textContent = names[value] || value; return o; }));
     select.value = current;
   }
-  function readEditor() {
+  function readEditor({ applyFont = false, commit = true } = {}) {
     const p = P.clone(project);
     for (const key of ['width', 'height', 'fps', 'duration']) p.project[key] = numeric($(key));
     p.export.background = $('background').value.trim();
@@ -329,9 +365,16 @@
       const sceneDuration = s.end - s.start;
       if (!Number.isFinite(e.start) || !Number.isFinite(e.end) || e.start < 0 || e.end > sceneDuration || e.start >= e.end) throw new Error(`Elementの開始・終了はScene内の0〜${Number(sceneDuration.toFixed(3))}秒で、開始より終了を後にしてください。`);
       e.position.x = coordinateValue($('element-x')); e.position.y = coordinateValue($('element-y')); e.transform.scale = numeric($('element-scale')); e.transform.rotation = numeric($('element-rotation'));
-      for (const [input, key] of Object.entries(styleBindings)) e.style[key] = ['fontFamily', 'fill', 'stroke', 'glowColor'].includes(key) ? $(input).value.trim() : numeric($(input));
+      for (const [input, key] of Object.entries(styleBindings)) {
+        if (!applyFont && ['fontFamily', 'fontWeight'].includes(key)) continue;
+        e.style[key] = ['fontFamily', 'fill', 'stroke', 'glowColor'].includes(key) ? $(input).value.trim() : numeric($(input));
+      }
       if ($('text-align').value !== 'center' || e.style.textAlign !== undefined) e.style.textAlign = $('text-align').value;
-      if (['google', 'custom'].includes($('font-preset').value)) e.style.fontSource = $('font-preset').value === 'google' ? 'google' : 'local'; else delete e.style.fontSource;
+      if (applyFont) {
+        const choice = $('font-preset').value;
+        if (['google', 'custom'].includes(choice)) e.style.fontSource = choice === 'google' ? 'google' : 'local';
+        else delete e.style.fontSource;
+      }
       e.effects = { enter: { type: $('enter').value, duration: numeric($('enter-duration')) }, active: { type: $('active').value }, exit: { type: $('exit').value, duration: numeric($('exit-duration')) } };
       e.animations = e.animations.map(track => ({ property: track.property, keyframes: [...$('keyframes').querySelectorAll('tr[data-property]')].filter(row => row.dataset.property === track.property).map(row => ({ time: numeric(row.querySelector('[data-key="time"]')), value: ['x', 'y'].includes(track.property) ? coordinateValue(row.querySelector('[data-key="value"]')) : numeric(row.querySelector('[data-key="value"]')), easing: row.querySelector('select').value })) }));
       // 基準座標の数値変更もドラッグと同じく軌道全体を平行移動する。
@@ -341,6 +384,7 @@
       }
       P.retimeAnimations(e, previousDuration);
     }
+    if (!commit) return P.validate(p);
     project = P.validate(p); revision++; time = Math.min(time, project.project.duration); renderer.cache.clear();
     // 保存などで再度読み取っても、未更新の入力値からキーを戻さない。
     const current = selectedElement();
@@ -370,7 +414,7 @@
     for (const id of bulkIds) if (!s?.elements.some(item => item.id === id)) bulkIds.delete(id);
     placement?.destroy(); dialog?.close();
     // 共通choice-dialogの接続を再構築し、破棄したElementのDOMを保持しない。
-    for (const select of document.querySelectorAll('#settings select, #export-settings select, #bulk-controls select, #sequence-controls select, #save-controls select')) {
+    for (const select of document.querySelectorAll('#settings select, #export-settings select, #bulk-controls select, #project-font-controls select, #sequence-controls select, #save-controls select')) {
       const value = select.value, replacement = select.cloneNode(true);
       if (select.nextElementSibling?.classList.contains('vct-cd-trigger')) select.nextElementSibling.remove();
       replacement.classList.remove('vct-cd-native-hidden'); select.replaceWith(replacement); replacement.value = value;
@@ -393,7 +437,7 @@
       for (const [key, values] of [['enter', P.ENTER], ['active', P.ACTIVE], ['exit', P.EXIT]]) selectOptions($(key), values, e.effects[key].type);
       $('enter-duration').value = e.effects.enter.duration; $('exit-duration').value = e.effects.exit.duration;
     }
-    for (const select of document.querySelectorAll('#settings select, #export-settings select, #bulk-controls select, #sequence-controls select, #save-controls select')) {
+    for (const select of document.querySelectorAll('#settings select, #export-settings select, #bulk-controls select, #project-font-controls select, #sequence-controls select, #save-controls select')) {
       const label = select.closest('label'), title = label?.firstChild.textContent || '選択';
       const trigger = dialog.attach(select, { label: title }); trigger.id = `choice-${select.id}`;
       // 項目名・余白からボタンを起動せず、選択は可視ボタンだけで行う。
@@ -466,11 +510,31 @@
       });
     }
   }
-  async function change() {
-    try { pause(); readEditor(); const current = revision; await R.prepareFonts(project); if (current !== revision) return; fillEditor(); if (draw()) message('変更を反映しました。JSON保存で演出を保存できます。'); }
-    catch (error) { message(error.message, true); }
+  async function change(applyFont = false) {
+    let current;
+    try {
+      pause();
+      if (applyFont === true) {
+        current = ++revision;
+        const candidate = readEditor({ applyFont: true, commit: false });
+        await R.prepareFonts(candidate);
+        if (current !== revision || busy) return;
+        project = candidate; renderer.cache.clear();
+      } else {
+        readEditor();
+        current = revision;
+        await R.prepareFonts(project);
+        if (current !== revision) return;
+      }
+      fillEditor();
+      if (draw()) message('変更を反映しました。JSON保存で演出を保存できます。');
+    } catch (error) { if (current === undefined || current === revision) message(error.message, true); }
   }
-  $('settings').addEventListener('change', event => { if (!event.target.closest('.reference-controls')) change(); }); $('scene-settings').addEventListener('change', change); $('keyframes').addEventListener('change', change);
+  $('settings').addEventListener('change', event => {
+    if (!event.target.closest('.reference-controls')) change(['font-family', 'font-weight'].includes(event.target.id));
+  });
+  $('scene-settings').addEventListener('change', change);
+  $('keyframes').addEventListener('change', change);
   $('track-tools').addEventListener('click', event => { const prop = event.target.dataset.track; if (!prop) return; mutate(p => {
     const e = selectedElement(p); const initial = prop === 'opacity' ? 1 : ['x', 'y'].includes(prop) ? e.position[prop] : e.transform[prop];
     e.animations.push(P.track(prop, [[0, initial], [e.end - e.start, initial]]));

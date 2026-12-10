@@ -111,7 +111,7 @@ select.vct-cd-native-hidden { display: none !important; }
 .element-row > input { width: 16px; height: 16px; margin: 0; accent-color: #83c8ff; }
 .element-row.bulk-selected { background: #263f52; border-radius: 8px; }
 #bulk-controls { border: 1px solid #83c8ff; border-radius: 8px; padding: 12px; margin-top: 12px; }
-#bulk-controls[hidden], #bulk-font-custom[hidden] { display: none; }
+#bulk-controls[hidden], #bulk-font-custom[hidden], #project-font-custom[hidden] { display: none; }
 
 #placement.bulk-moving::after { content: attr(data-count); position: absolute; top: -9px; right: -12px; min-width: 18px; padding: 2px 4px; border-radius: 10px; background: #263f52; color: #e9edf6; font-size: 11px; line-height: 14px; pointer-events: none; }
 
