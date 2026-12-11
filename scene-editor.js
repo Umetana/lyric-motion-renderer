@@ -195,9 +195,12 @@
     dialog?.refresh($('background-preset'));
   }
   let referenceUrl = null, referenceRevision = 0, referenceFile = null, audioFile = null, referenceDuration = 0;
+  let missingReferenceName = '';
   let referencePlayPending = false, referencePlaybackFailed = false;
   const isReferenceVideo = file => ['video/mp4', 'video/webm'].includes(file?.type);
   const saveHandles = new Map();
+  const isLargeReference = file => isReferenceVideo(file) && file.size > LyricMotionBundle.VIDEO_LIMIT;
+  const largeReferenceNote = '200 MiBを超える背景動画は素材込みZIP・自動保存に入りません。JSONで保存し、再開時に背景動画を選び直してください。';
   async function prepareReference(file) {
     if (!(file instanceof Blob)) throw new Error('背景素材が不正です。');
     if (isReferenceVideo(file)) {
@@ -217,6 +220,7 @@
   function setReference(file, url, duration = 0) {
     $('reference-video').pause(); $('reference-video').removeAttribute('src'); $('reference-video').load(); $('reference-image').removeAttribute('src');
     if (referenceUrl) URL.revokeObjectURL(referenceUrl);
+    missingReferenceName = '';
     referenceFile = file; referenceUrl = url; referenceDuration = duration; referencePlaybackFailed = false;
     $(isReferenceVideo(file) ? 'reference-video' : 'reference-image').src = url;
     $('reference-name').textContent = file.name;
@@ -233,6 +237,8 @@
     }
   }
   function updateReference() {
+    $('reference-save-note').textContent = isLargeReference(referenceFile) ? largeReferenceNote
+      : missingReferenceName ? `背景動画「${missingReferenceName}」を選び直してください。` : '';
     const visible = !!referenceUrl && $('reference-visible').checked && !$('preview-background').checked;
     $('reference-image').hidden = !visible || isReferenceVideo(referenceFile);
     $('reference-video').hidden = !visible || !isReferenceVideo(referenceFile);
@@ -257,6 +263,7 @@
   function clearReference() {
     referenceRevision++; $('reference-video').pause(); $('reference-video').removeAttribute('src'); $('reference-video').load();
     if (referenceUrl) URL.revokeObjectURL(referenceUrl); referenceUrl = null; referenceDuration = 0;
+    missingReferenceName = '';
     referenceFile = null; $('reference-image').removeAttribute('src'); $('reference-name').textContent = '背景なし'; $('reference-visible').checked = false; updateReference();
   }
   $('reference-clear').addEventListener('click', () => { clearReference(); message('背景を外しました。'); });
@@ -713,6 +720,8 @@
     if (busy) return; let writable = null;
     try {
       pause(); readEditor(); const format = $('save-format').value, bundle = format === 'bundle';
+      if (bundle && isLargeReference(referenceFile)) throw new Error(largeReferenceNote);
+      const videoNote = !bundle && (isReferenceVideo(referenceFile) || missingReferenceName) ? ' 再開時は背景動画を選び直してください。' : '';
       if (bundle && project.audio && !audioFile) throw new Error('音源が未接続です。音源を再選択するか、音源を外してから素材込み保存してください。');
       lock(true);
       const extension = bundle ? '.lyricmotion.zip' : '.lyricmotion.json', name = `project${extension}`;
@@ -721,8 +730,8 @@
       const blob = bundle ? await LyricMotionBundle.pack(project, audioFile, referenceFile, { visible: $('reference-visible').checked, fit: document.querySelector('input[name="reference-fit"]:checked').value }) : jsonBlob(project);
       if (handle) {
         writable = await handle.createWritable(); await writable.write(blob); await writable.close(); writable = null; saveHandles.set(format, handle);
-        message(`${handle.name}へ保存しました。次回の保存で上書きできます。`);
-      } else { download(blob, name); message(`${bundle ? '素材込みプロジェクト' : 'プロジェクトJSON'}をダウンロードしました。`); }
+        message(`${handle.name}へ保存しました。次回の保存で上書きできます。${videoNote}`);
+      } else { download(blob, name); message(`${bundle ? '素材込みプロジェクト' : 'プロジェクトJSON'}をダウンロードしました。${videoNote}`); }
     } catch (error) { if (writable) await writable.abort().catch(() => {}); message(error.name === 'AbortError' ? '保存をキャンセルしました。' : error.message, error.name !== 'AbortError'); }
     finally { lock(false); }
   }
@@ -818,20 +827,22 @@
   const recoveryStatus = text => { $('recovery-status').textContent = text; };
   function recoveryState() {
     return { schema: 'lyric-motion.recovery.v1', project: P.clone(project), time: Math.round(time * 1000) / 1000, sceneId, elementId,
+      missingReferenceName: isLargeReference(referenceFile) ? referenceFile.name : missingReferenceName,
       view: { visible: $('reference-visible').checked, fit: document.querySelector('input[name="reference-fit"]:checked').value, background: $('preview-background').checked, seekOnSelect: $('seek-on-select').checked, format: $('save-format').value } };
   }
   async function autoSaveWork() {
     if (!recoveryReady || recoveryPending || recoveryWriting || busy) return;
     const state = recoveryState(), fingerprint = JSON.stringify(state);
-    if (fingerprint === recoveryFingerprint && audioFile === recoveryAudio && referenceFile === recoveryReference) return;
+    const nextAudio = audioFile, nextReference = isLargeReference(referenceFile) ? null : referenceFile;
+    if (fingerprint === recoveryFingerprint && nextAudio === recoveryAudio && nextReference === recoveryReference) return;
     recoveryWriting = true;
-    const nextAudio = audioFile, nextReference = referenceFile, changes = {};
+    const changes = {};
     if (nextAudio !== recoveryAudio) changes.audio = nextAudio;
     if (nextReference !== recoveryReference) changes.reference = nextReference;
     try {
       await LyricMotionRecovery.write({ ...state, savedAt: Date.now() }, changes);
       recoveryFingerprint = fingerprint; recoveryAudio = nextAudio; recoveryReference = nextReference;
-      recoveryStatus(`自動保存済み ${new Date().toLocaleTimeString()}（このブラウザ内）`);
+      recoveryStatus(`自動保存済み ${new Date().toLocaleTimeString()}（このブラウザ内）${state.missingReferenceName ? ' · 復元時に背景動画を再選択' : ''}`);
     } catch (error) { recoveryStatus(`自動保存できません: ${error.message}。JSON／素材込みZIPで保存してください。`); }
     finally { recoveryWriting = false; }
   }
@@ -849,12 +860,15 @@
       clearAudio(); clearReference();
       if (audio) { audioFile = audio; audioUrl = URL.createObjectURL(audio); $('audio').src = audioUrl; $('audio-name').textContent = audio.name; }
       if (reference) { setReference(reference, imageUrl, mediaDuration); imageUrl = null; }
+      else if (typeof state.missingReferenceName === 'string') missingReferenceName = state.missingReferenceName;
       sceneId = state.sceneId; elementId = state.elementId; time = Math.max(0, Math.min(project.project.duration, state.time));
       $('reference-visible').checked = !!reference && state.view.visible; document.querySelector(`input[name="reference-fit"][value="${state.view.fit}"]`).checked = true;
       $('preview-background').checked = !!state.view.background; $('seek-on-select').checked = state.view.seekOnSelect !== false; $('save-format').value = state.view.format === 'bundle' ? 'bundle' : 'json';
       $('export-scope').value = 'all'; $('export-start').value = 0; $('export-end').value = project.project.duration;
       recoveryPending = null; $('recovery-actions').hidden = true; recoveryAudio = audioFile; recoveryReference = referenceFile;
-      recoveryStatus('前回の作業を復元しました。保存先ファイルは選び直してください。'); message('前回の作業を復元しました。');
+      const restoreNote = missingReferenceName ? ` 背景動画「${missingReferenceName}」を選び直してください。` : '';
+      recoveryStatus(`前回の作業を復元しました。保存先ファイルは選び直してください。${restoreNote}`);
+      message(`前回の作業を復元しました。${restoreNote}`);
     } catch (error) { recoveryStatus(`復元できません: ${error.message}。再試行か、前回の作業を破棄してください。`); }
     finally { if (imageUrl) URL.revokeObjectURL(imageUrl); lock(false); fillEditor(); draw(); }
   });

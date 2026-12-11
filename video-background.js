@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  const MAX_SIZE = 200 * 1024 * 1024;
+  const MAX_SIZE = 2 * 1024 ** 3;
   const abort = signal => { if (signal?.aborted) throw new DOMException('書き出しを中止しました。', 'AbortError'); };
   function loopPosition(songTime, duration) {
     if (!Number.isFinite(songTime) || songTime < 0 || !Number.isFinite(duration) || duration <= 0) throw new Error('背景動画の時刻・長さが不正です。');
@@ -8,7 +8,7 @@
     return { cycle, time: Math.max(0, songTime - cycle * duration) };
   }
   async function prepare(file, fit, signal) {
-    if (!(file instanceof Blob) || file.size > MAX_SIZE) throw new Error('背景動画は200MB以下にしてください。');
+    if (!(file instanceof Blob) || file.size > MAX_SIZE) throw new Error('背景動画は2 GiB以下にしてください。');
     if (!['contain', 'cover'].includes(fit)) throw new Error('背景動画の配置が不正です。');
     const B = root.Mediabunny, input = new B.Input({ source: new B.BlobSource(file), formats: B.ALL_FORMATS });
     let iterator, current, next, canvas, cycle = -1;

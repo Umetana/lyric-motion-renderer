@@ -1,6 +1,7 @@
 (function (root) {
   'use strict';
   const LIMIT = 240 * 1024 * 1024, JSON_LIMIT = 2 * 1024 * 1024;
+  const VIDEO_LIMIT = 200 * 1024 * 1024;
   const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true });
   const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
   function crc(bytes) { let c = 0xffffffff; for (const b of bytes) c = table[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
@@ -12,8 +13,8 @@
     if (entries[0][1].size > JSON_LIMIT) throw new Error('プロジェクトJSONは2MB以下にしてください。');
     if (project.audio && !audio) throw new Error('音源が未接続です。音源を再選択するか、音源を外してから素材込み保存してください。');
     const manifest = { schema: 'lyric-motion.bundle.v1', view, audio: null, reference: null };
-    for (const [key, file, max] of [['audio', audio, 200], ['reference', reference, reference?.type?.startsWith('video/') ? 200 : 30]]) if (file) {
-      if (file.size > max * 1024 * 1024) throw new Error(`${key}の素材サイズが上限を超えています。`);
+    for (const [key, file, max] of [['audio', audio, 200 * 1024 * 1024], ['reference', reference, reference?.type?.startsWith('video/') ? VIDEO_LIMIT : 30 * 1024 * 1024]]) if (file) {
+      if (file.size > max) throw new Error(`${key}の素材サイズが上限を超えています。`);
       manifest[key] = { name: file.name, type: file.type }; entries.push([`assets/${key}`, file]);
     }
     entries.push(['manifest.json', json(manifest)]);
@@ -59,12 +60,12 @@
       if (info) { check(typeof info.name === 'string' && info.name.length > 0 && info.name.length <= 1000 && typeof info.type === 'string' && info.type.length < 200); result[key] = new File([blob], info.name, { type: info.type }); }
       else result[key] = null;
     }
-    check(!result.reference || result.reference.size <= (result.reference.type.startsWith('video/') ? 200 : 30) * 1024 * 1024);
+    check(!result.reference || result.reference.size <= (result.reference.type.startsWith('video/') ? VIDEO_LIMIT : 30 * 1024 * 1024));
     check(!project.audio || result.audio && project.audio.source === result.audio.name);
     check(!result.audio || project.audio?.source === result.audio.name);
     check(result.view && typeof result.view.visible === 'boolean' && ['contain', 'cover'].includes(result.view.fit));
     return result;
   }
-  const api = { pack, unpack, LIMIT };
+  const api = { pack, unpack, LIMIT, VIDEO_LIMIT };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.LyricMotionBundle = api;
 })(globalThis);
