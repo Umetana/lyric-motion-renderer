@@ -83,7 +83,7 @@
       if (time < scene.start || time >= scene.end) continue;
       for (const line of scene.elements) {
         const state = effects.evaluateElement(scene, line, time);
-        if (!state) continue;
+        if (!state || state.mask === 0) continue;
         const style = line.style; fonts.assertReady(style, line.text);
         // revealは文字数へ量子化し、同じ表示文字数のレイヤーを再利用する。
         const count = graphemes(line.text.replace(/\n/g, '')).length;
@@ -94,6 +94,15 @@
         ctx.rotate(state.rotation * Math.PI / 180);
         ctx.scale(state.scale, state.scale);
         ctx.globalAlpha = state.opacity;
+        if (state.mask !== undefined && state.mask < 1) {
+          ctx.beginPath();
+          ctx.rect(-layer.width / 2, -layer.height / 2, layer.width * state.mask, layer.height);
+          ctx.clip();
+        }
+        if (state.blur > 0) {
+          const radius = Math.min(32, style.fontSize * state.scale * 0.16) * state.blur;
+          ctx.filter = `blur(${radius}px)`;
+        }
         if (state.glow) { ctx.shadowColor = style.glowColor; ctx.shadowBlur = style.glowBlur * state.glow; }
         ctx.drawImage(layer, -layer.width / 2, -layer.height / 2);
         if (state.sweep !== null) {

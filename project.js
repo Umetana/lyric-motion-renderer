@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const SCHEMA = 'vct-lyric-motion.project.v1';
-  const ENTER = ['fade', 'pop', 'impact', 'typewriter'];
+  const ENTER = ['fade', 'pop', 'impact', 'typewriter', 'mask-reveal', 'blur-in'];
   const ACTIVE = ['none', 'glow', 'sweep'];
   const EXIT = ['fade'];
   const clone = value => JSON.parse(JSON.stringify(value));

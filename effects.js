@@ -7,7 +7,9 @@
     fade: p => ({ opacity: p }),
     pop: p => ({ scale: 1 - Math.exp(-6 * p) * Math.cos(8 * p) * (1 - p) }),
     impact: p => ({ opacity: p, scale: 1 + 0.6 * (1 - p) ** 3 }),
-    typewriter: p => ({ reveal: p })
+    typewriter: p => ({ reveal: p }),
+    'mask-reveal': p => ({ mask: p * (2 - p) }),
+    'blur-in': p => ({ blur: (1 - p) ** 2, opacity: p * (2 - p) })
   };
   const activeEffects = {
     none: () => ({}),

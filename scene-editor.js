@@ -6,7 +6,7 @@
   let sequenceSelection = '', librarySceneId = null;
   const P = LyricMotionProject, R = LyricMotionRenderer, E = LyricMotionExporter;
   const $ = id => document.getElementById(id), renderer = new R.Renderer($('preview'));
-  const names = { none: 'なし', fade: 'Fade', pop: 'Pop', impact: 'Impact', typewriter: 'Typewriter', glow: 'Glow', sweep: 'Sweep',
+  const names = { none: 'なし', fade: 'Fade', pop: 'Pop', impact: 'Impact', typewriter: 'Typewriter', 'mask-reveal': 'マスク出現', 'blur-in': 'ブラーイン', glow: 'Glow', sweep: 'Sweep',
     x: 'X位置', y: 'Y位置', scale: '倍率', rotation: '回転（度）', opacity: '透明度', linear: '等速', 'ease-in': '加速', 'ease-out': '減速', 'ease-in-out': '加速→減速' };
   const styleBindings = { 'font-family': 'fontFamily', 'font-size': 'fontSize', 'font-weight': 'fontWeight', fill: 'fill', stroke: 'stroke', 'stroke-width': 'strokeWidth', 'letter-spacing': 'letterSpacing', 'glow-color': 'glowColor', 'glow-blur': 'glowBlur' };
   let project = P.sample(), sceneId = project.scenes[0].id, elementId = project.scenes[0].elements[1].id;
@@ -538,6 +538,9 @@
     } catch (error) { if (current === undefined || current === revision) message(error.message, true); }
   }
   $('settings').addEventListener('change', event => {
+    if (event.target.id === 'enter' && ['mask-reveal', 'blur-in'].includes(event.target.value) && numeric($('enter-duration')) === 0) {
+      $('enter-duration').value = '0.45';
+    }
     if (!event.target.closest('.reference-controls')) change(['font-family', 'font-weight'].includes(event.target.id));
   });
   $('scene-settings').addEventListener('change', change);
